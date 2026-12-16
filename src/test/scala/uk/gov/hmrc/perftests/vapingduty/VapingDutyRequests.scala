@@ -164,6 +164,14 @@ object VapingDutyRequests extends ServicesConfiguration {
   val viewPaymentsUrl: String =
     s"$vapingDutyPath/view-payments"
 
+  // ---------- Central assessment URLs ----------
+  private val manageCentralAssessmentUrl       = s"$vapingDutyPath/manage-central-assessment"
+  private val payCentralAssessmentUrl          = s"$vapingDutyPath/pay-central-assessment"
+  private val startCentralAssessmentPaymentUrl = s"$vapingDutyPath/start-central-assessment-payment"
+
+  // ---------- Test-only (stub) URLs ----------
+  private val testOnlyPath = s"$vapingDutyPath/test-only"
+
   // ---------- Service Unavailable URLs ----------
   private val InsolvencyServiceUnavailableUrl = s"$vapingDutyPath/service-unavailable-insolvency"
 
@@ -212,6 +220,35 @@ object VapingDutyRequests extends ServicesConfiguration {
           vpdId
         }
       )
+      .check(status.is(303))
+
+  // Same as getAuthLoginPage, but also saves a new random VPD ID in the session as "vpdId", so the user
+  // can be signed in with it and test-only requests can set stub data for that same user.
+  val getAuthLoginPageWithRandomVpdId: HttpRequestBuilder =
+    http("Navigate to auth login stub page")
+      .get(ggAuthSignInUrl)
+      .check(status.is(200))
+      .check(saveCsrfToken())
+      .check(status.transform(_ => AuthUser.randomVpdId(emailFlag = "5")).saveAs("vpdId"))
+
+  // Same as postAuthLoginPage, but signs in with the VPD ID saved by getAuthLoginPageWithRandomVpdId.
+  def postAuthLoginPageWithSessionVpdId(user: AuthUser, redirectUrl: String): HttpRequestBuilder =
+    http("Login with user credentials")
+      .post(ggAuthSignInUrl)
+      .formParam("enrolment[0].credId", credIdToUse)
+      .formParam("csrfToken", "#{csrfToken}")
+      .formParam("credentialStrength", "strong")
+      .formParam("confidenceLevel", "50")
+      .formParam("authorityId", "")
+      .formParam("groupIdentifier", "")
+      .formParam("email", "user@test.com")
+      .formParam("credentialRole", "User")
+      .formParam("redirectionUrl", redirectUrl)
+      .formParam("affinityGroup", user.affinityGroup)
+      .formParam("enrolment[0].state", user.enrolmentState)
+      .formParam("enrolment[0].name", user.enrolmentKey)
+      .formParam("enrolment[0].taxIdentifier[0].name", user.taxIdentifierName)
+      .formParam("enrolment[0].taxIdentifier[0].value", "#{vpdId}")
       .check(status.is(303))
 
   val getAuthSession: HttpRequestBuilder =
@@ -696,4 +733,70 @@ object VapingDutyRequests extends ServicesConfiguration {
     http("Get Insolvency Service Unavailable Page")
       .get(InsolvencyServiceUnavailableUrl)
       .check(status.is(200))
+
+  // ---------- Test-only stub scenarios (local and staging only) ----------
+  def setObligationsScenario(scenario: String): HttpRequestBuilder =
+    http(s"Set obligations scenario $scenario")
+      .get(s"$testOnlyPath/obligations/#{vpdId}/scenario/$scenario")
+      .check(status.is(200))
+      .check(substring(s"Successfully set scenario '$scenario'"))
+
+  def setFinancialDataScenario(scenario: String): HttpRequestBuilder =
+    http(s"Set financial data scenario $scenario")
+      .get(s"$testOnlyPath/financial-data/#{vpdId}/scenario/$scenario")
+      .check(status.is(200))
+      .check(substring(s"Successfully set scenario '$scenario'"))
+
+  // ---------- Central assessment ----------
+  // Saves the first central assessment's Manage link (charge reference and period) from View payments
+  val getViewPaymentsPageWithCentralAssessment: HttpRequestBuilder =
+    http("Get View Payments Page With Central Assessment")
+      .get(viewPaymentsUrl)
+      .check(status.is(200))
+      .check(substring("Central assessment charge"))
+      .check(
+        regex("""manage-central-assessment/([A-Z0-9]+)\?period=[A-Z0-9]+""").saveAs("caChargeReference"),
+        regex("""manage-central-assessment/[A-Z0-9]+\?period=([A-Z0-9]+)""").saveAs("caPeriod")
+      )
+
+  val getViewPaymentsPageWithCentralAssessmentInterest: HttpRequestBuilder =
+    http("Get View Payments Page With Central Assessment Interest")
+      .get(viewPaymentsUrl)
+      .check(status.is(200))
+      .check(substring("Central assessment interest charge"))
+      .check(regex("""/start-payment/[A-Z0-9]+""").exists)
+
+  val getManageCentralAssessmentPage: HttpRequestBuilder =
+    http("Get Manage Central Assessment Page")
+      .get(s"$manageCentralAssessmentUrl/#{caChargeReference}?period=#{caPeriod}")
+      .check(status.is(200))
+      .check(substring("Manage central assessment"))
+      .check(saveCsrfToken())
+
+  def postManageCentralAssessmentPage(option: String): HttpRequestBuilder =
+    http(s"Post Manage Central Assessment Page - $option")
+      .post(s"$manageCentralAssessmentUrl/#{caChargeReference}?period=#{caPeriod}")
+      .formParam("csrfToken", "#{csrfToken}")
+      .formParam("value", option)
+      .check(status.is(303))
+
+  val getPayCentralAssessmentPage: HttpRequestBuilder =
+    http("Get Pay Central Assessment Page")
+      .get(s"$payCentralAssessmentUrl/#{caChargeReference}?period=#{caPeriod}")
+      .check(status.is(200))
+      .check(substring("Pay central assessment charge"))
+
+  // Stops at the redirect to pay-frontend, like the existing start payment requests
+  val getStartCentralAssessmentPayment: HttpRequestBuilder =
+    http("Get Start Central Assessment Payment")
+      .get(s"$startCentralAssessmentPaymentUrl/#{caChargeReference}?period=#{caPeriod}")
+      .check(status.is(303))
+      .check(header("Location").find.exists)
+
+  // "Submit my return" lands on before you start for the central assessment period
+  val getCentralAssessmentBeforeYouStartPage: HttpRequestBuilder =
+    http("Get Before You Start Page For Central Assessment Period")
+      .get(s"$CompleteReturnStartPageUrl?period=#{caPeriod}")
+      .check(status.is(200))
+      .check(css("a.govuk-button", "href").saveAs("taskListUrl"))
 }

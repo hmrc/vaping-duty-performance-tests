@@ -259,5 +259,45 @@ class VapingDutySimulation extends PerformanceTestRunner {
     getViewPaymentsPage
   )
 
+  setup(
+    "Vaping-Duty-Journey-Central-Assessment-Pay-Charge",
+    "Vaping Duty Journey Central Assessment Pay Charge"
+  ).withRequests(
+    getAuthLoginPageWithRandomVpdId,
+    postAuthLoginPageWithSessionVpdId(AuthUser.organisation(enrolled = true), VapingDutyRequests.viewPaymentsUrl),
+    setObligationsScenario("single-due-multiple-overdue"),
+    setFinancialDataScenario("central-assessment-from-obligations"),
+    getViewPaymentsPageWithCentralAssessment,
+    getManageCentralAssessmentPage,
+    postManageCentralAssessmentPage("payCharge"),
+    getPayCentralAssessmentPage,
+    getStartCentralAssessmentPayment
+  )
+
+  setup(
+    "Vaping-Duty-Journey-Central-Assessment-Submit-Return",
+    "Vaping Duty Journey Central Assessment Submit Return"
+  ).withRequests(
+    getAuthLoginPageWithRandomVpdId,
+    postAuthLoginPageWithSessionVpdId(AuthUser.organisation(enrolled = true), VapingDutyRequests.viewPaymentsUrl),
+    setObligationsScenario("single-due-multiple-overdue"),
+    setFinancialDataScenario("central-assessment-from-obligations"),
+    getViewPaymentsPageWithCentralAssessment,
+    getManageCentralAssessmentPage,
+    postManageCentralAssessmentPage("submitReturn"),
+    getCentralAssessmentBeforeYouStartPage,
+    getCompleteReturnTaskListPage
+  )
+
+  setup(
+    "Vaping-Duty-Journey-Central-Assessment-Interest",
+    "Vaping Duty Journey Central Assessment Interest"
+  ).withRequests(
+    getAuthLoginPageWithRandomVpdId,
+    postAuthLoginPageWithSessionVpdId(AuthUser.organisation(enrolled = true), VapingDutyRequests.viewPaymentsUrl),
+    setFinancialDataScenario("central-assessment-interest"),
+    getViewPaymentsPageWithCentralAssessmentInterest
+  )
+
   runSimulation()
 }
